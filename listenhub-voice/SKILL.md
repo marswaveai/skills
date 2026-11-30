@@ -7,7 +7,7 @@ metadata:
       bin: ["listenhub"]
     primaryBin: "listenhub"
 description: |
-  End-to-end audio generation with ListenHub-Voice-1.0 (text / image → audio).
+  End-to-end audio generation with ListenHub Voice (text / image → audio), defaulting to Seed Audio 1.5.
   Supports sound effects, multi-voice dialogue, reference-audio cloning, and a
   duration hint. Triggers on: "生成音频", "语音生成", "端到端音频", "图片转音频",
   "图片生成音频", "多音色对白", "参考音频克隆", "克隆音色", "音效生成", "生成音效".
@@ -31,7 +31,7 @@ description: |
 - User wants a video (use `/video-gen`)
 - User wants to transcribe audio/video to text (use `/asr`)
 
-`/tts` vs `/listenhub-voice`: `/listenhub-voice` is the ListenHub-Voice-1.0 **end-to-end** model —
+`/tts` vs `/listenhub-voice`: `/listenhub-voice` provides **end-to-end** audio generation —
 text or image into a finished audio track that can include sound effects, multi-voice
 dialogue, and reference-audio voice cloning, with an optional `durationHint` to target
 an approximate length. Plain single-voice narration with an already-registered ListenHub
@@ -39,7 +39,7 @@ voice can still go through `/tts`.
 
 ## Purpose
 
-Generate end-to-end audio with the **ListenHub-Voice-1.0** model. One async task takes a text
+Generate end-to-end audio with the **ListenHub Voice (Seed Audio 1.5)** model. One async task takes a text
 script (and optionally voices, a reference image, audio params, and a duration hint) and
 returns a finished audio file. Modes:
 
@@ -53,6 +53,13 @@ returns a finished audio file. Modes:
 - **Reference-audio cloning** — `voices` item of `type: reference` pointing at a public
   audio URL to clone that voice.
 - **Image → audio** — an `image` (url or data). **Mutually exclusive with `voices`.**
+
+New requests use Seed Audio 1.5 by default. Pure sound effects remain available through
+Seed Audio 1.0 compatibility; do not add spoken words to a user's sound-effect prompt.
+The task's `model` identifies the model actually used. Existing task IDs and output files
+remain readable. Pricing remains 0.5 credits/second (30 credits/minute), rounded up per
+task with a minimum of 1 credit. Video input, video dubbing, and audio separation are not
+part of this endpoint.
 
 ## Hard Constraints
 
@@ -78,23 +85,34 @@ choices and ask the user to confirm. Do NOT call the generate endpoint until the
 user has explicitly confirmed.
 </HARD-GATE>
 
-## Step -1: CLI Command Gate (ListenHub Voice HTTP fallback)
+## Step -1: CLI Command Gate
 
-> ⚠️ **CLI status:** `listenhub-cli` does **not** yet ship a `listenhub-voice` subcommand.
-> All examples below therefore call the OpenAPI HTTP contract directly with `curl` and a
-> Bearer API Key (`lh_sk_...`). When a `listenhub-voice` CLI subcommand ships, this skill should
-> be updated to prefer it (mirroring `/video-gen`'s `$CMD_PREFIX` pattern).
-
-Detect whether a future CLI subcommand exists; if not, fall back to HTTP:
+Prefer the installed `listenhub openapi listenhub-voice` commands. Check their help
+before execution; older CLI versions may require the HTTP fallback below.
 
 ```bash
-if listenhub listenhub-voice --help &>/dev/null; then
+if listenhub openapi listenhub-voice --help &>/dev/null; then
   LISTENHUB_VOICE_MODE="cli"
 else
-  echo "LISTENHUB_VOICE_COMMAND_UNAVAILABLE — falling back to OpenAPI HTTP (curl)"
   LISTENHUB_VOICE_MODE="http"
 fi
 ```
+
+After collecting and confirming the parameters, CLI mode uses:
+
+```bash
+listenhub openapi listenhub-voice generate --text "$TEXT" --json
+# Optional: --voice "speaker:<id>" or "reference:<url>" (1–3 items),
+# --image-url, --speech-rate, --loudness-rate, --pitch-rate, --format,
+# --duration-hint, --watermark. Inspect --help for current flags.
+# The command waits for completion unless --no-wait is supplied.
+listenhub openapi listenhub-voice task "$TASK_ID" --json
+listenhub openapi listenhub-voice tasks --json
+```
+
+Pass only the selected options. For inline image data or an older CLI, use the HTTP
+contract below; do not drop a requested parameter to fit a CLI option. Do not submit
+again through HTTP after a CLI submission succeeded or its outcome is unknown.
 
 For `http` mode, an OpenAPI API Key is required. Read it from config or env:
 
@@ -121,7 +139,7 @@ CONFIG=$(cat "$CONFIG_PATH")
 ```
 
 Session defaults (not persisted unless user reconfigures):
-- model: `listenhub-voice-1.0` (the only valid value)
+- model: `listenhub-voice-1.5` (default); `listenhub-voice-1.0` remains accepted as a compatibility alias for new requests
 - audioConfig.format: `mp3`
 
 **Do NOT ask any setup questions.** Proceed directly to the Interaction Flow.
@@ -241,9 +259,9 @@ Options:
 
 ### Step 5: Cost Note + Confirmation
 
-> **计费**：按实际生成时长（秒）真扣，0.1125 积分/秒，向上取整、最低 1 积分。
+> **计费**：按调速前计费时长（秒）真扣，0.5 积分/秒（30 积分/分钟），整单向上取整、最低 1 积分。
 > 创建时只做余额预检、不预占；出片后按真实音频时长结算。`durationHint` 可用于粗略预估
-> （约 `ceil(durationHint × 0.1125)` 积分，实际以出片时长为准）。
+> （约 `max(1, ceil(durationHint × 0.5))` 积分，实际以计费时长为准）。
 > **限流**：60 秒内最多 5 次生成。
 
 Present a summary and **wait for explicit confirmation** before calling generate:
@@ -257,7 +275,7 @@ Present a summary and **wait for explicit confirmation** before calling generate
   image: {无 | url/data}
   audioConfig: {默认 mp3 | 调整后的字段}
   durationHint: {无 | N 秒}
-  预估: 约 {ceil(durationHint×0.1125) or "未指定时长，无预估"} 积分（按实结算）
+  预估: 约 {max(1, ceil(durationHint×0.5)) or "未指定时长，无预估"} 积分（按实结算）
 
   确认生成？
 ```
@@ -272,7 +290,7 @@ Build the JSON body from collected values, then POST. The response is **202** wi
 ```bash
 BODY=$(jq -n \
   --arg text "$TEXT" \
-  '{ model: "listenhub-voice-1.0", text: $text }')
+  '{ model: "listenhub-voice-1.5", text: $text }')
 # Add voices / image / audioConfig / durationHint / watermark only if set, e.g.:
 # BODY=$(echo "$BODY" | jq --argjson v "$VOICES_JSON" '. + {voices: $v}')
 # BODY=$(echo "$BODY" | jq --argjson img "$IMAGE_JSON" '. + {image: $img}')
@@ -380,7 +398,7 @@ Request body:
 
 | Field | Type | Required | Notes |
 |-------|------|----------|-------|
-| `model` | string | no | enum: only `listenhub-voice-1.0` (default `listenhub-voice-1.0`) |
+| `model` | string | no | `listenhub-voice-1.5` (default); `listenhub-voice-1.0` is a compatibility request alias |
 | `text` | string | **yes** | trimmed, max 1400 chars; `@音频N` prefixes assign multi-voice lines |
 | `voices` | array (1–3) | no | each item `{type}` + (`id` or `url`); see below. **Mutually exclusive with `image`** |
 | `image` | object | no | `url` **or** `data` (exactly one); max 1, ≤10MB, jpeg/png/webp. **Mutually exclusive with `voices`** |
@@ -397,7 +415,7 @@ Request body:
   is single-voice only.
 
 Response **202**: `{ data: { taskId, status: "pending" } }`.
-Billing: 0.1125 credits/sec on actual duration (round up, min 1). Rate limit: 5 / 60s.
+Billing: 0.5 credits/sec on actual duration (round up, min 1). Rate limit: 5 / 60s.
 
 ### GET /v1/listenhub-voice/tasks (list, newest first)
 
@@ -415,10 +433,10 @@ Response `data`: a single `ListenHubVoiceTask`.
 |-------|-------|
 | `id` | task id |
 | `status` | `pending → generating → uploading → success \| failed` |
-| `model` | `listenhub-voice-1.0` |
+| `model` | Actual model: `listenhub-voice-1.5` or `listenhub-voice-1.0` (historical tasks or sound-effect compatibility) |
 | `params` | sanitized input params (no audio/image binary) |
 | `audioUrl` | output audio URL — **only on `success`** |
-| `audioDuration` | output duration in seconds = billed duration |
+| `audioDuration` | Billable duration in seconds before playback speed/pitch adjustment; may differ from the output file length |
 | `creditCharged` | actual credits charged (0 = not charged) |
 | `creditRefunded` | refunded credits on failure (reconciliation only) |
 | `errorMessage` | failure reason — **only on `failed`** |
@@ -463,7 +481,7 @@ All examples authenticate with `-H "Authorization: Bearer lh_sk_..."` (omitted b
 curl -sS -X POST "$API_BASE/v1/listenhub-voice/generate" \
   -H "Content-Type: application/json" \
   -d '{
-    "model": "listenhub-voice-1.0",
+    "model": "listenhub-voice-1.5",
     "text": "欢迎收听今天的节目。",
     "voices": [{ "type": "speaker", "id": "<listenhub-voice-code>" }]
   }'
@@ -477,7 +495,7 @@ curl -sS -X POST "$API_BASE/v1/listenhub-voice/generate" \
 curl -sS -X POST "$API_BASE/v1/listenhub-voice/generate" \
   -H "Content-Type: application/json" \
   -d '{
-    "model": "listenhub-voice-1.0",
+    "model": "listenhub-voice-1.5",
     "text": "这是用参考音频克隆出来的声音。",
     "voices": [{ "type": "reference", "url": "https://example.com/voice.mp3" }]
   }'
@@ -491,7 +509,7 @@ curl -sS -X POST "$API_BASE/v1/listenhub-voice/generate" \
 curl -sS -X POST "$API_BASE/v1/listenhub-voice/generate" \
   -H "Content-Type: application/json" \
   -d '{
-    "model": "listenhub-voice-1.0",
+    "model": "listenhub-voice-1.5",
     "text": "@音频1 你今天怎么样？\n@音频2 还不错，刚录完一集播客。",
     "voices": [
       { "type": "reference", "url": "https://example.com/host.mp3" },
@@ -508,7 +526,7 @@ curl -sS -X POST "$API_BASE/v1/listenhub-voice/generate" \
 curl -sS -X POST "$API_BASE/v1/listenhub-voice/generate" \
   -H "Content-Type: application/json" \
   -d '{
-    "model": "listenhub-voice-1.0",
+    "model": "listenhub-voice-1.5",
     "text": "为这张图片配一段氛围音频。",
     "image": { "url": "https://example.com/scene.jpg" }
   }'
@@ -522,7 +540,7 @@ curl -sS -X POST "$API_BASE/v1/listenhub-voice/generate" \
 curl -sS -X POST "$API_BASE/v1/listenhub-voice/generate" \
   -H "Content-Type: application/json" \
   -d '{
-    "model": "listenhub-voice-1.0",
+    "model": "listenhub-voice-1.5",
     "text": "持续的中雨声，远处偶尔有雷声滚过，约 15 秒。",
     "durationHint": 15,
     "audioConfig": { "format": "mp3" }
