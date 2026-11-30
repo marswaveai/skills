@@ -54,7 +54,7 @@ returns a finished audio file. Modes:
   audio URL to clone that voice.
 - **Image → audio** — an `image` (url or data). **Mutually exclusive with `voices`.**
 
-New requests use Seed Audio 1.5 by default. Pure sound effects remain available through
+New requests use Seed Audio 1.5 by default; users can explicitly select Seed Audio 1.0. Pure sound effects remain available through
 Seed Audio 1.0 compatibility; do not add spoken words to a user's sound-effect prompt.
 The task's `model` identifies the model actually used. Existing task IDs and output files
 remain readable. Pricing remains 0.5 credits/second (30 credits/minute), rounded up per
@@ -102,7 +102,7 @@ After collecting and confirming the parameters, CLI mode uses:
 
 ```bash
 listenhub openapi listenhub-voice generate --text "$TEXT" --json
-# Optional: --voice "speaker:<id>" or "reference:<url>" (1–3 items),
+# Optional: --model listenhub-voice-1.0 to select 1.0; --voice "speaker:<id>" or "reference:<url>" (1–3 items),
 # --image-url, --speech-rate, --loudness-rate, --pitch-rate, --format,
 # --duration-hint, --watermark. Inspect --help for current flags.
 # The command waits for completion unless --no-wait is supplied.
@@ -139,7 +139,7 @@ CONFIG=$(cat "$CONFIG_PATH")
 ```
 
 Session defaults (not persisted unless user reconfigures):
-- model: `listenhub-voice-1.5` (default); `listenhub-voice-1.0` remains accepted as a compatibility alias for new requests
+- model: `listenhub-voice-1.5` (default); `listenhub-voice-1.0` explicitly selects Seed Audio 1.0
 - audioConfig.format: `mp3`
 
 **Do NOT ask any setup questions.** Proceed directly to the Interaction Flow.
@@ -166,6 +166,8 @@ CONFIG=$(cat "$CONFIG_PATH")
 ```
 
 ## Interaction Flow
+
+Use 1.5 unless the user explicitly chooses 1.0. Include the selected model in the confirmation; an unsupported reference format requires a user choice, not an automatic model change.
 
 ### Step 1: Collect Text
 
@@ -204,7 +206,8 @@ Build: `voices = [{ "type": "speaker", "id": "<id>" }]`. Proceed to Step 3.
 #### Step 2b: Reference audio (`type: reference`)
 
 Each reference item needs a **public** audio URL (`http`/`https`):
-- ≤ 30s, ≤ 10MB, format `wav` / `mp3` / `pcm` / `ogg_opus`
+- ≤ 30s, ≤ 10MB. Seed Audio 1.5 accepts `wav` / `mp3`; 1.0 also supports `pcm` / Ogg/Opus.
+- If 1.5 is selected with an unsupported reference format, explain the restriction and ask the user to choose 1.0 or supply WAV/MP3. Never silently switch models or transcode. This restriction does not apply to the output format.
 
 For **single-clip cloning**: collect one URL → `voices = [{ "type": "reference", "url": "..." }]`.
 
@@ -269,6 +272,7 @@ Present a summary and **wait for explicit confirmation** before calling generate
 ```
 准备生成音频：
 
+  模型: {1.5（默认）| 1.0}
   文本: {text 摘要}
   模式: {纯文本/音效 | 单音色(ListenHub/官方) | 多音色对白 | 参考音频克隆 | 图片→音频}
   voices: {无 | N 项}
@@ -290,7 +294,8 @@ Build the JSON body from collected values, then POST. The response is **202** wi
 ```bash
 BODY=$(jq -n \
   --arg text "$TEXT" \
-  '{ model: "listenhub-voice-1.5", text: $text }')
+  --arg model "${MODEL:-listenhub-voice-1.5}" \
+  '{ model: $model, text: $text }')
 # Add voices / image / audioConfig / durationHint / watermark only if set, e.g.:
 # BODY=$(echo "$BODY" | jq --argjson v "$VOICES_JSON" '. + {voices: $v}')
 # BODY=$(echo "$BODY" | jq --argjson img "$IMAGE_JSON" '. + {image: $img}')
@@ -398,7 +403,7 @@ Request body:
 
 | Field | Type | Required | Notes |
 |-------|------|----------|-------|
-| `model` | string | no | `listenhub-voice-1.5` (default); `listenhub-voice-1.0` is a compatibility request alias |
+| `model` | string | no | `listenhub-voice-1.5` (default); `listenhub-voice-1.0` explicitly selects 1.0 |
 | `text` | string | **yes** | trimmed, max 1400 chars; `@音频N` prefixes assign multi-voice lines |
 | `voices` | array (1–3) | no | each item `{type}` + (`id` or `url`); see below. **Mutually exclusive with `image`** |
 | `image` | object | no | `url` **or** `data` (exactly one); max 1, ≤10MB, jpeg/png/webp. **Mutually exclusive with `voices`** |
@@ -410,7 +415,7 @@ Request body:
 - `{ "type": "speaker", "id": "<code>" }` — `id` required. ListenHub voice code
   (from `GET /v1/speakers/list`) or a official `voice_type`. Server auto-detects.
 - `{ "type": "reference", "url": "<http(s) url>" }` — `url` required. Public audio,
-  ≤30s, ≤10MB, wav/mp3/pcm/ogg_opus.
+  ≤30s, ≤10MB; 1.5: wav/mp3; 1.0: wav/mp3/pcm/ogg_opus.
 - Multi-voice (>1 item): every item must be reference-audio-capable; official `voice_type`
   is single-voice only.
 
@@ -433,7 +438,7 @@ Response `data`: a single `ListenHubVoiceTask`.
 |-------|-------|
 | `id` | task id |
 | `status` | `pending → generating → uploading → success \| failed` |
-| `model` | Actual model: `listenhub-voice-1.5` or `listenhub-voice-1.0` (historical tasks or sound-effect compatibility) |
+| `model` | Actual model: `listenhub-voice-1.5` or `listenhub-voice-1.0` (explicit selection, historical tasks, or sound-effect compatibility) |
 | `params` | sanitized input params (no audio/image binary) |
 | `audioUrl` | output audio URL — **only on `success`** |
 | `audioDuration` | Billable duration in seconds before playback speed/pitch adjustment; may differ from the output file length |
@@ -447,6 +452,8 @@ Response `data`: a single `ListenHubVoiceTask`.
 > use `GET /v1/speakers/list`.
 
 ## Error Handling
+
+Business error `33015` means the reference audio format is unsupported by Seed Audio 1.5. Explain that 1.5 accepts WAV/MP3 and offer an explicit switch to 1.0 or a replacement file; do not automatically resubmit.
 
 Standard HTTP/CLI error semantics plus business errors in the `data` payload:
 
