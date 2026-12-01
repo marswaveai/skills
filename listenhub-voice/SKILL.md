@@ -7,10 +7,10 @@ metadata:
       bin: ["listenhub"]
     primaryBin: "listenhub"
 description: |
-  End-to-end audio generation with ListenHub-Voice-1.0 (text / image → audio).
+  Audio creation, video sound, video translation and audio separation with ListenHub Voice, defaulting to Seed Audio 1.5.
   Supports sound effects, multi-voice dialogue, reference-audio cloning, and a
   duration hint. Triggers on: "生成音频", "语音生成", "端到端音频", "图片转音频",
-  "图片生成音频", "多音色对白", "参考音频克隆", "克隆音色", "音效生成", "生成音效".
+  "图片生成音频", "多音色对白", "参考音频克隆", "克隆音色", "音效生成", "生成音效", "视频配音", "视频翻译", "音频分轨".
 ---
 
 ## When to Use
@@ -19,7 +19,8 @@ description: |
 - User wants a multi-voice dialogue where each line is assigned to a different voice
 - User wants to clone a voice from a reference audio clip
 - User wants to turn a reference **image** into audio (image → audio)
-- User wants pure sound-effect generation from a text description
+- User wants pure sound-effect generation from a text description (select 1.0)
+- User wants sound for an existing video, translated video dialogue, or separate audio tracks
 - User says "生成音频", "端到端音频", "图片转音频", "多音色对白", "参考音频克隆", "音效"
 
 ## When NOT to Use
@@ -28,10 +29,10 @@ description: |
   `/tts` is lower-latency for plain narration with already-registered ListenHub speakers
 - User wants a podcast-style discussion with topic exploration (use `/podcast`)
 - User wants music or a cover song (use `/music`)
-- User wants a video (use `/video-gen`)
+- User wants to generate new video pictures (use `/video-gen`); adding sound or translating an existing video belongs here
 - User wants to transcribe audio/video to text (use `/asr`)
 
-`/tts` vs `/listenhub-voice`: `/listenhub-voice` is the ListenHub-Voice-1.0 **end-to-end** model —
+`/tts` vs `/listenhub-voice`: `/listenhub-voice` provides **end-to-end** audio generation —
 text or image into a finished audio track that can include sound effects, multi-voice
 dialogue, and reference-audio voice cloning, with an optional `durationHint` to target
 an approximate length. Plain single-voice narration with an already-registered ListenHub
@@ -39,20 +40,28 @@ voice can still go through `/tts`.
 
 ## Purpose
 
-Generate end-to-end audio with the **ListenHub-Voice-1.0** model. One async task takes a text
+Generate end-to-end audio with the **ListenHub Voice (Seed Audio 1.5)** model. One async task takes a text
 script (and optionally voices, a reference image, audio params, and a duration hint) and
-returns a finished audio file. Modes:
+returns audio and, when requested, video/subtitle files or separate audio tracks. Audio creation inputs:
 
 - **Plain text / sound effects** — no `voices`, no `image`. The model synthesizes the text
   and any sound effects described in it.
 - **Single voice** — `voices` with 1 item, either a registered ListenHub speaker / Official
   `voice_type` (`type: speaker`) or a reference-audio clone (`type: reference`).
-- **Multi-voice dialogue** — `voices` with 2–3 items; the script assigns each line with
+- **Multi-voice dialogue** — `voices` with 2–6 items on 1.5 (up to 3 on 1.0); the script assigns each line with
   `@音频1` / `@音频2` prefixes in `voices` array order. Every item in a multi-voice request
   must be reference-audio-capable (official `voice_type` is single-voice only).
 - **Reference-audio cloning** — `voices` item of `type: reference` pointing at a public
   audio URL to clone that voice.
 - **Image → audio** — an `image` (url or data). **Mutually exclusive with `voices`.**
+
+New requests use Seed Audio 1.5 by default; users can explicitly select Seed Audio 1.0. Pure sound effects remain available through
+Seed Audio 1.0 compatibility; do not add spoken words to a user's sound-effect prompt.
+The task's `model` identifies the model actually used. Existing task IDs and output files
+remain readable. Pricing remains 0.5 credits/second (30 credits/minute), rounded up per
+task with a minimum of 1 credit for audio creation. New 1.5 modes: `reference_video` costs
+180 credits/minute, `dubbing` 120, and `separate` 10.5. Separation bills the combined
+duration of all output tracks; playback time is separate from billing time.
 
 ## Hard Constraints
 
@@ -68,7 +77,7 @@ returns a finished audio file. Modes:
 - Multi-voice (`voices` length > 1): every item must be reference-audio-capable; a Official
   `voice_type` (`type: speaker`) is single-voice only and will be rejected in a multi-voice request
 - Never expose provider routing, credentials, internal status names, DAO, MongoDB, or
-  callback internals — work only from the public 3-endpoint contract below
+  callback internals — work only from the public contract below
 
 <HARD-GATE>
 Use the AskUserQuestion tool for every multiple-choice step — do NOT print options
@@ -78,23 +87,34 @@ choices and ask the user to confirm. Do NOT call the generate endpoint until the
 user has explicitly confirmed.
 </HARD-GATE>
 
-## Step -1: CLI Command Gate (ListenHub Voice HTTP fallback)
+## Step -1: CLI Command Gate
 
-> ⚠️ **CLI status:** `listenhub-cli` does **not** yet ship a `listenhub-voice` subcommand.
-> All examples below therefore call the OpenAPI HTTP contract directly with `curl` and a
-> Bearer API Key (`lh_sk_...`). When a `listenhub-voice` CLI subcommand ships, this skill should
-> be updated to prefer it (mirroring `/video-gen`'s `$CMD_PREFIX` pattern).
-
-Detect whether a future CLI subcommand exists; if not, fall back to HTTP:
+Prefer the installed `listenhub openapi listenhub-voice` commands. Check their help
+before execution; older CLI versions may require the HTTP fallback below.
 
 ```bash
-if listenhub listenhub-voice --help &>/dev/null; then
+if listenhub openapi listenhub-voice --help &>/dev/null; then
   LISTENHUB_VOICE_MODE="cli"
 else
-  echo "LISTENHUB_VOICE_COMMAND_UNAVAILABLE — falling back to OpenAPI HTTP (curl)"
   LISTENHUB_VOICE_MODE="http"
 fi
 ```
+
+After collecting and confirming the parameters, CLI mode uses:
+
+```bash
+listenhub openapi listenhub-voice generate --text "$TEXT" --json
+# Optional: --model listenhub-voice-1.0 to select 1.0; --voice "speaker:<id>" or "reference:<url>" (up to 6 on 1.5, 3 on 1.0),
+# --image-url, --speech-rate, --loudness-rate, --pitch-rate, --format,
+# --duration-hint, --watermark. Inspect --help for current flags.
+# The command waits for completion unless --no-wait is supplied.
+listenhub openapi listenhub-voice task "$TASK_ID" --json
+listenhub openapi listenhub-voice tasks --json
+```
+
+Pass only the selected options. For inline image data or an older CLI, use the HTTP
+contract below; do not drop a requested parameter to fit a CLI option. Do not submit
+again through HTTP after a CLI submission succeeded or its outcome is unknown.
 
 For `http` mode, an OpenAPI API Key is required. Read it from config or env:
 
@@ -121,7 +141,8 @@ CONFIG=$(cat "$CONFIG_PATH")
 ```
 
 Session defaults (not persisted unless user reconfigures):
-- model: `listenhub-voice-1.0` (the only valid value)
+- mode: `create` by default; infer video/separation modes from the requested task
+- model: `listenhub-voice-1.5` (default); `listenhub-voice-1.0` explicitly selects Seed Audio 1.0
 - audioConfig.format: `mp3`
 
 **Do NOT ask any setup questions.** Proceed directly to the Interaction Flow.
@@ -149,7 +170,36 @@ CONFIG=$(cat "$CONFIG_PATH")
 
 ## Interaction Flow
 
-### Step 1: Collect Text
+Use 1.5 unless the user explicitly chooses 1.0. Include the selected model in the confirmation; an unsupported reference format requires a user choice, not an automatic model change.
+
+### Step 1: Choose Creation Mode and Inputs
+
+Infer the mode from the user's request; ask only if it is unclear:
+
+| Mode | Input | Additional settings |
+|------|-------|---------------------|
+| `create` (default) | text; optional voices or image | Existing flow below; choose 1.0 for pure sound effects |
+| `reference_video` | text and `video: {url}` | Optional reference voices; `include: ["video_url"]` returns a dubbed video |
+| `dubbing` | `video: {url}`; **omit text and voices** | `dubbing.targetLanguage`, optional custom SRT or glossary, optional dialogue enhancement |
+| `separate` | `sourceAudio: {url}`, text describing wanted tracks | No voices/image/video or speech/pitch/loudness transforms |
+
+New modes require 1.5. Video must be MP4/MOV, 4–360 seconds, up to 200 MB,
+12–60 fps, aspect ratio 0.4–2.5, and pixel area 407696–2086876. Separation source
+must be WAV/MP3, 2–360 seconds, up to 90 MB. Use a file URL the API can read;
+check the installed CLI help before assuming local uploads are supported.
+
+For dubbing, source speech is Chinese or English. Target language codes:
+`zh`, `en`, `ja`, `ko`, `de`, `fr`, `pt-BR`, `th`, `id`, `vi`, `ms`, `fil`,
+`it`, `ru`, `nl`, `pl`, `tr`, `sv`, `es-ES`, `es-MX`, `ar`, `pt-PT`, `fi`,
+`da`, `no`, `cs`, `hu`, `el`, `ro`, `hi`.
+Use either `customSubtitle: {format: "srt", url}` (UTF-8, each cue ≤15 seconds)
+or `glossaries: [{source, target}]` (up to 1000 pairs), never both.
+`dialogueEnhancement` accepts `off | low | medium | high`.
+Optional `include` values are `video_url`, `subtitles.srt`, `subtitles.jsonl`,
+`subtitles_source.srt`, `subtitles_source.jsonl`; subtitles are for dubbing.
+Dubbing skips text and voice collection. Separation skips voice/image collection.
+
+### Step 1a: Collect Text (except dubbing)
 
 Ask the user for the script / text to synthesize (required, ≤ 1400 characters, trimmed):
 
@@ -165,7 +215,7 @@ Options:
   - "无音色（纯文本 / 音效）" — No voices, no image → Step 3 (audio params)
   - "单个 ListenHub 音色" — voices=[{type:speaker, id:<ListenHub 代号>}] → Step 2a
   - "单个官方 voice_type" — voices=[{type:speaker, id:<voice_type>}] → Step 2a
-  - "多音色对白（参考音频）" — voices=2–3 项，每项 type:reference → Step 2b
+  - "多音色对白（参考音频）" — voices=2–6 项（1.0最多3项），每项 type:reference → Step 2b
   - "参考音频克隆（单条）" — voices=[{type:reference, url:...}] → Step 2b
   - "图片 → 音频" — image (与 voices 互斥) → Step 2c
 ```
@@ -186,11 +236,12 @@ Build: `voices = [{ "type": "speaker", "id": "<id>" }]`. Proceed to Step 3.
 #### Step 2b: Reference audio (`type: reference`)
 
 Each reference item needs a **public** audio URL (`http`/`https`):
-- ≤ 30s, ≤ 10MB, format `wav` / `mp3` / `pcm` / `ogg_opus`
+- 1.5: 2–30s each, ≤15MB each, up to 6 files totaling ≤180s; 1.0 retains its 3-reference limit. Seed Audio 1.5 accepts `wav` / `mp3`; 1.0 also supports `pcm` / Ogg/Opus.
+- If 1.5 is selected with an unsupported reference format, explain the restriction and ask the user to choose 1.0 or supply WAV/MP3. Never silently switch models or transcode. This restriction does not apply to the output format.
 
 For **single-clip cloning**: collect one URL → `voices = [{ "type": "reference", "url": "..." }]`.
 
-For **multi-voice dialogue**: collect 2–3 reference URLs (max 3 total voices). Every item
+For **multi-voice dialogue**: collect 2–6 reference URLs on 1.5 (max 3 on 1.0). Every item
 must be reference-audio (or a mix of ListenHub speakers + reference audio — but **not** a
 official `voice_type`). Then instruct the user to prefix each script line in `text` with
 `@音频1` / `@音频2` / `@音频3` matching the `voices` array order (`@音频1` = `voices[0]`).
@@ -227,6 +278,9 @@ If adjusting, ask one at a time (all optional, omit any the user doesn't set):
 - **speechRate** (语速): integer in **-50 .. 100**
 - **loudnessRate** (音量): integer in **-50 .. 100**
 - **pitchRate** (音调): integer in **-12 .. 12**
+- **sampleRate**: 8000 / 16000 / 24000 / 32000 / 44100 / 48000 Hz; Ogg/Opus output requires 48000
+
+Do not send speechRate, loudnessRate or pitchRate for dubbing/separation.
 
 Build `audioConfig` with only the fields the user set.
 
@@ -236,14 +290,14 @@ Build `audioConfig` with only the fields the user set.
 Question: "要指定目标时长吗？（用于积分预估并提示模型生成「约 N 秒」）"
 Options:
   - "不指定" — Omit durationHint
-  - "指定秒数" — Collect an integer in 1 .. 110
+  - "指定秒数" — Collect seconds in 1 .. 360 for 1.5, 1 .. 110 for 1.0
 ```
 
 ### Step 5: Cost Note + Confirmation
 
-> **计费**：按实际生成时长（秒）真扣，0.1125 积分/秒，向上取整、最低 1 积分。
-> 创建时只做余额预检、不预占；出片后按真实音频时长结算。`durationHint` 可用于粗略预估
-> （约 `ceil(durationHint × 0.1125)` 积分，实际以出片时长为准）。
+> **计费**：音频创作30、视频配音180、视频翻译120、音频分轨10.5积分/分钟。按上游计费秒数结算，整单向上取整、最低1积分。
+> 分轨按所有输出音轨总时长计费；提交前可按3轨明确估算，不能当作固定价格或承诺轨数。
+> 其他模式按目标时长估算 `max(1, ceil(秒数 × 每分钟费率 / 60))`；实际以返回的 `billableDuration` 和 `creditCharged` 为准。
 > **限流**：60 秒内最多 5 次生成。
 
 Present a summary and **wait for explicit confirmation** before calling generate:
@@ -251,13 +305,15 @@ Present a summary and **wait for explicit confirmation** before calling generate
 ```
 准备生成音频：
 
+  模型: {1.5（默认）| 1.0}
   文本: {text 摘要}
-  模式: {纯文本/音效 | 单音色(ListenHub/官方) | 多音色对白 | 参考音频克隆 | 图片→音频}
+  模式: {create | reference_video | dubbing | separate}
+  素材与翻译设置: {用户选择的视频/音频/字幕/术语表/目标语言等}
   voices: {无 | N 项}
   image: {无 | url/data}
   audioConfig: {默认 mp3 | 调整后的字段}
   durationHint: {无 | N 秒}
-  预估: 约 {ceil(durationHint×0.1125) or "未指定时长，无预估"} 积分（按实结算）
+  预估: {按所选模式费率及明确的估算时长计算，分轨标明按3轨估算} 积分（按实结算）
 
   确认生成？
 ```
@@ -272,7 +328,11 @@ Build the JSON body from collected values, then POST. The response is **202** wi
 ```bash
 BODY=$(jq -n \
   --arg text "$TEXT" \
-  '{ model: "listenhub-voice-1.0", text: $text }')
+  --arg model "${MODEL:-listenhub-voice-1.5}" \
+  --arg mode "${MODE:-create}" \
+  '{ model: $model, mode: $mode } + (if $mode == "dubbing" then {} else {text: $text} end)')
+# This is the create/reference_video/separate text skeleton; dubbing MUST omit text.
+# Add mode/video/sourceAudio/dubbing/include according to the selected mode.
 # Add voices / image / audioConfig / durationHint / watermark only if set, e.g.:
 # BODY=$(echo "$BODY" | jq --argjson v "$VOICES_JSON" '. + {voices: $v}')
 # BODY=$(echo "$BODY" | jq --argjson img "$IMAGE_JSON" '. + {image: $img}')
@@ -320,14 +380,19 @@ AUDIO_DURATION=$(echo "$RESULT" | jq -r '.audioDuration')
 CREDIT_CHARGED=$(echo "$RESULT" | jq -r '.creditCharged')
 ```
 
-Read `OUTPUT_MODE` from config and follow `shared/output-mode.md`.
+Read `OUTPUT_MODE` from config and follow `shared/output-mode.md`. For tasks with
+`outputs[]`, present each actual audio/video/subtitle result and use its returned format
+for downloads; never collapse tracks by trackType, because types can repeat. `audioUrl`
+is a compatibility link to the first audio, not the complete new-mode output set.
 
 **`inline` or `both`** — display:
 ```
 音频已生成！
 
   URL: {audioUrl}
-  时长: {audioDuration}s（即计费时长）
+  播放时长: {audioDuration}s
+  计费时长: {billableDuration}s（分轨为所有输出音轨合计）
+  模型: {model}
   消耗: {creditCharged} 积分
 ```
 
@@ -343,8 +408,11 @@ curl -sS -o "$NAME" "$AUDIO_URL"
 echo "已保存到当前目录：$NAME"
 ```
 
-**On `failed`**: read `errorMessage` (only present on failure) and show it; suggest checking
-the script / voices / image and retrying.
+**On `failed`**: show the friendly error. If `retryableOutput` is true, use the same-task
+output-recovery endpoint below; never submit another paid generation to recover a download.
+Otherwise let the user correct the original parameters before confirming a new task.
+Error33026 means the generated files expired: a new generation costs credits and requires
+explicit confirmation. Do not silently resubmit after a timeout or unknown outcome.
 
 **On timeout**: tell the user to check later with
 `GET /v1/listenhub-voice/tasks/{taskId}`.
@@ -370,7 +438,7 @@ curl -sS "$API_BASE/v1/listenhub-voice/tasks/$TASK_ID" \
 List response `data`: `{ items: [ListenHubVoiceTask], page, pageSize, total }`.
 `status` filter accepts `pending | generating | uploading | success | failed`.
 
-## API Contract (3 public endpoints)
+## API Contract
 
 All require `Authorization: Bearer lh_sk_...`.
 
@@ -380,24 +448,29 @@ Request body:
 
 | Field | Type | Required | Notes |
 |-------|------|----------|-------|
-| `model` | string | no | enum: only `listenhub-voice-1.0` (default `listenhub-voice-1.0`) |
-| `text` | string | **yes** | trimmed, max 1400 chars; `@音频N` prefixes assign multi-voice lines |
-| `voices` | array (1–3) | no | each item `{type}` + (`id` or `url`); see below. **Mutually exclusive with `image`** |
+| `model` | string | no | `listenhub-voice-1.5` (default); `listenhub-voice-1.0` explicitly selects 1.0 |
+| `mode` | string | no | `create` default; `reference_video`, `dubbing`, `separate` require1.5 |
+| `text` | string | except dubbing | trimmed, app limit1400 chars; forbidden for dubbing |
+| `video` | object | video modes | `{url}`; limits above |
+| `sourceAudio` | object | separate | `{url}`; limits above |
+| `dubbing` | object | dubbing | targetLanguage plus optional customSubtitle/glossaries/dialogueEnhancement |
+| `include` | string[] | no | requested video/subtitle outputs; see mode section |
+| `voices` | array (0–6 on1.5;0–3 on1.0) | no | each item `{type}` + (`id` or `url`); see below. **Mutually exclusive with `image`** |
 | `image` | object | no | `url` **or** `data` (exactly one); max 1, ≤10MB, jpeg/png/webp. **Mutually exclusive with `voices`** |
-| `audioConfig` | object | no | `speechRate` -50..100, `loudnessRate` -50..100, `pitchRate` -12..12, `format` mp3\|wav\|pcm\|ogg_opus (default mp3) |
-| `durationHint` | number | no | 1..110 (target seconds, for estimate + model hint) |
+| `audioConfig` | object | no | `speechRate` -50..100, `loudnessRate` -50..100, `pitchRate` -12..12 (transforms only for create/reference_video), `sampleRate` as above, `format` mp3\|wav\|pcm\|ogg_opus (default mp3) |
+| `durationHint` | number | no | 1..360 on1.5,1..110 on1.0 (estimate seconds) |
 | `watermark` | boolean | no | add watermark |
 
 `voices[]` item:
 - `{ "type": "speaker", "id": "<code>" }` — `id` required. ListenHub voice code
   (from `GET /v1/speakers/list`) or a official `voice_type`. Server auto-detects.
 - `{ "type": "reference", "url": "<http(s) url>" }` — `url` required. Public audio,
-  ≤30s, ≤10MB, wav/mp3/pcm/ogg_opus.
+  1.5:2–30s,≤15MB, wav/mp3;1.0 retains wav/mp3/pcm/ogg_opus.
 - Multi-voice (>1 item): every item must be reference-audio-capable; official `voice_type`
   is single-voice only.
 
 Response **202**: `{ data: { taskId, status: "pending" } }`.
-Billing: 0.1125 credits/sec on actual duration (round up, min 1). Rate limit: 5 / 60s.
+Billing: mode-specific rates above, rounded up per task, minimum1credit. Rate limit:5 /60s.
 
 ### GET /v1/listenhub-voice/tasks (list, newest first)
 
@@ -409,16 +482,25 @@ Response `data`: `{ items: [ListenHubVoiceTask], page, pageSize, total }`.
 
 Response `data`: a single `ListenHubVoiceTask`.
 
+### POST /v1/listenhub-voice/tasks/{taskId}/retry
+
+Own task only, no body. Recovers previously generated files on the same task;
+returns `{taskId, status}`. Call only when `retryableOutput` is true. It does not
+start a new generation. Poll that same task afterwards.
+
 ### ListenHubVoiceTask (same contract for list items and detail)
 
 | Field | Notes |
 |-------|-------|
 | `id` | task id |
 | `status` | `pending → generating → uploading → success \| failed` |
-| `model` | `listenhub-voice-1.0` |
+| `model` | Actual model: `listenhub-voice-1.5` or `listenhub-voice-1.0` (explicit selection, historical tasks, or sound-effect compatibility) |
 | `params` | sanitized input params (no audio/image binary) |
 | `audioUrl` | output audio URL — **only on `success`** |
-| `audioDuration` | output duration in seconds = billed duration |
+| `audioDuration` | Playback duration in seconds, when known |
+| `outputs` | audio/video/subtitle list, only on success; url, format and optional name/trackType/duration |
+| `billableDuration` | Billing seconds; separation sums all output tracks |
+| `retryableOutput` | Existing generated files can be recovered without another paid generation |
 | `creditCharged` | actual credits charged (0 = not charged) |
 | `creditRefunded` | refunded credits on failure (reconciliation only) |
 | `errorMessage` | failure reason — **only on `failed`** |
@@ -429,6 +511,10 @@ Response `data`: a single `ListenHubVoiceTask`.
 > use `GET /v1/speakers/list`.
 
 ## Error Handling
+
+Business errors `33016`/`33017` require concrete readable dialogue, not just a scene description; preserve the intended mode and let the user correct the script. Errors `33018`–`33025` identify invalid references or image limits. Surface the friendly message without provider internals. `33026` means output files have expired and cannot be recovered without a new paid generation.
+
+Business error `33015` means the reference audio format is unsupported by Seed Audio 1.5. Explain that 1.5 accepts WAV/MP3 and offer an explicit switch to 1.0 or a replacement file; do not automatically resubmit.
 
 Standard HTTP/CLI error semantics plus business errors in the `data` payload:
 
@@ -463,7 +549,7 @@ All examples authenticate with `-H "Authorization: Bearer lh_sk_..."` (omitted b
 curl -sS -X POST "$API_BASE/v1/listenhub-voice/generate" \
   -H "Content-Type: application/json" \
   -d '{
-    "model": "listenhub-voice-1.0",
+    "model": "listenhub-voice-1.5",
     "text": "欢迎收听今天的节目。",
     "voices": [{ "type": "speaker", "id": "<listenhub-voice-code>" }]
   }'
@@ -477,7 +563,7 @@ curl -sS -X POST "$API_BASE/v1/listenhub-voice/generate" \
 curl -sS -X POST "$API_BASE/v1/listenhub-voice/generate" \
   -H "Content-Type: application/json" \
   -d '{
-    "model": "listenhub-voice-1.0",
+    "model": "listenhub-voice-1.5",
     "text": "这是用参考音频克隆出来的声音。",
     "voices": [{ "type": "reference", "url": "https://example.com/voice.mp3" }]
   }'
@@ -491,7 +577,7 @@ curl -sS -X POST "$API_BASE/v1/listenhub-voice/generate" \
 curl -sS -X POST "$API_BASE/v1/listenhub-voice/generate" \
   -H "Content-Type: application/json" \
   -d '{
-    "model": "listenhub-voice-1.0",
+    "model": "listenhub-voice-1.5",
     "text": "@音频1 你今天怎么样？\n@音频2 还不错，刚录完一集播客。",
     "voices": [
       { "type": "reference", "url": "https://example.com/host.mp3" },
@@ -508,7 +594,7 @@ curl -sS -X POST "$API_BASE/v1/listenhub-voice/generate" \
 curl -sS -X POST "$API_BASE/v1/listenhub-voice/generate" \
   -H "Content-Type: application/json" \
   -d '{
-    "model": "listenhub-voice-1.0",
+    "model": "listenhub-voice-1.5",
     "text": "为这张图片配一段氛围音频。",
     "image": { "url": "https://example.com/scene.jpg" }
   }'
@@ -527,6 +613,28 @@ curl -sS -X POST "$API_BASE/v1/listenhub-voice/generate" \
     "durationHint": 15,
     "audioConfig": { "format": "mp3" }
   }'
+```
+
+### Video translation with subtitles
+
+```json
+{
+  "mode": "dubbing",
+  "video": {"url": "https://example.com/source.mp4"},
+  "dubbing": {"targetLanguage": "en", "dialogueEnhancement": "medium"},
+  "include": ["video_url", "subtitles.srt", "subtitles_source.srt"]
+}
+```
+
+### Audio separation
+
+```json
+{
+  "mode": "separate",
+  "sourceAudio": {"url": "https://example.com/source.wav"},
+  "text": "分离人声、音乐和环境音，分别输出。",
+  "audioConfig": {"format": "wav"}
+}
 ```
 
 ## API Reference

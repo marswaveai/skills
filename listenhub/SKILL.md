@@ -26,7 +26,7 @@ This is a router skill. When users trigger a general ListenHub action, this skil
 
 | User intent | Keywords | Route to |
 |-------------|----------|----------|
-| ListenHub Voice end-to-end audio | "端到端音频", "语音生成", "图片转音频", "图片生成音频", "多音色对白", "参考音频克隆", "克隆音色", "音效", "生成音效" | `/listenhub-voice` |
+| ListenHub Voice end-to-end audio | "端到端音频", "语音生成", "图片转音频", "图片生成音频", "多音色对白", "参考音频克隆", "克隆音色", "音效", "生成音效", "视频配音", "视频翻译", "音频分轨" | `/listenhub-voice` |
 | Podcast | "podcast", "播客", "debate", "dialogue" | `/podcast` |
 | Explainer video | "explainer", "解说视频", "tutorial video" | `/explainer` |
 | Slides / PPT | "slides", "幻灯片", "PPT", "presentation" | `/slides` |
@@ -50,7 +50,7 @@ If the intent is ambiguous, ask the user to clarify:
 ```
 Question: "What would you like to create?"
 Options:
-  - "ListenHub Voice" — End-to-end audio: sound effects, multi-voice dialogue, reference-audio cloning, image→audio
+  - "ListenHub Voice" — End-to-end audio: sound effects, multi-voice dialogue, reference-audio cloning, image→audio, video sound/translation, audio separation
   - "Voice Cloning" — Clone your own voice into a reusable speaker
   - "Podcast" — Audio discussion on a topic
   - "Explainer Video" — Narrated video with AI visuals
