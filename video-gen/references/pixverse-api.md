@@ -1,6 +1,6 @@
 # PixVerse Video Model Reference
 
-PixVerse is exposed through a dedicated **Agent API** with nine atomic capabilities (plus a marketing agent). Unlike HappyHorse/SeeDance — which infer the sub-mode from the inputs — PixVerse requires an explicit `--capability` and uses its own CLI namespace:
+PixVerse is exposed through a dedicated **Agent API** with nine atomic capabilities (plus a marketing agent). Unlike Wan 3.0 and Seedance — which infer the sub-mode from the inputs — PixVerse requires an explicit `--capability` and uses its own CLI namespace:
 
 ```
 listenhub openapi video pixverse generate --capability <cap> ...
