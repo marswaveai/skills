@@ -57,7 +57,7 @@ listenhub video create --model doubao-seedance-2-5 \
   --no-wait --json
 ```
 
-Extend uses `--omni-reference-task-type extend --ratio adaptive` and a supported requested output duration. First-frame generation uses `--first-frame ... --ratio adaptive`. Never send HappyHorse's `--audio-setting` on Seedance.
+Extend uses `--omni-reference-task-type extend --ratio adaptive` and a supported requested output duration. First-frame generation uses `--first-frame ... --ratio adaptive`.
 
 ## Draft → final
 

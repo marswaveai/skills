@@ -8,7 +8,7 @@ metadata:
     primaryBin: "listenhub"
 description: |
   Generate AI videos from text prompts or reference materials.
-  Supports HappyHorse, Seedance 2.0/2.5 (multi-reference and Draft), and PixVerse models.
+  Supports Wan 3.0, Seedance 2.0/2.5 (multi-reference and Draft), and PixVerse models.
   Triggers on: "生成视频", "做视频", "video generation", "text to video",
   "create video", "视频生成", "视频编辑", "video edit", "pixverse",
   "口型", "lipsync", "对口型".
@@ -34,13 +34,14 @@ description: |
 
 Generate AI videos using the ListenHub CLI. Supports three model families (Seedance has separate 2.0 and 2.5 capabilities):
 
-- **HappyHorse** (default) — text-to-video, image-to-video, reference-image-to-video, video-edit
+- **Wan 3.0** (`wan3.0-video`, default) — text, first and last frames, reference images, videos and audio
 - **Seedance 2.0 Pro/Fast** — text-to-video, frame mode (first + last frame), reference mode (images, videos, audio)
 - **Seedance 2.5** (`doubao-seedance-2-5`) — adds multi-reference/ audio-only generation, edit/extend and 480p Draft → 1080p final. Read `references/seedance-2-5.md` when selected; retain the requested model.
 - **PixVerse** — nine atomic capabilities via the Agent API (text_to_video, image_to_video, transition, multi_transition, fusion, restyle, mimic, **lip_sync**, agent). The family with a dedicated `lip_sync` operation for an existing video. OpenAPI-only, URL/ID based, and uses its own `pixverse` CLI namespace.
 
 ## Hard Constraints
 
+- If the user or a saved preset requests HappyHorse, explain that it is retired. Ask for another model before estimating or creating a task. Keep the original model ID when reading task history.
 - Always check CLI auth following `shared/cli-authentication.md`
 - Follow `shared/cli-patterns.md` for CLI execution, errors, and interaction patterns
 - Always read config following `shared/config-pattern.md` before any interaction
@@ -58,23 +59,22 @@ until the user has explicitly confirmed.
 
 ## Model Comparison
 
-| Feature | HappyHorse (default) | Seedance 2.0 | PixVerse |
+| Feature | Wan 3.0 (default) | Seedance 2.0 | PixVerse |
 |---------|---------------------|----------|----------|
 | Text-to-video | ✅ | ✅ | ✅ (`text_to_video`) |
 | Image-to-video (first-frame) | ✅ | ✅ (+ last-frame) | ✅ (`image_to_video`) |
-| Reference images | ✅ (1–9, with [Image N] prompt syntax) | ✅ | ✅ (`fusion`, `@refName` syntax) |
-| Transition (first→last) | ❌ | ✅ (frame mode) | ✅ (`transition` / `multi_transition`) |
-| Video edit | ✅ | ❌ | ❌ |
+| Reference images | ✅ (up to 10) | ✅ | ✅ (`fusion`, `@refName` syntax) |
+| Transition (first→last) | ✅ | ✅ (frame mode) | ✅ (`transition` / `multi_transition`) |
 | Restyle | ❌ | ❌ | ✅ (`restyle`) |
 | Mimic (motion transfer) | ❌ | ❌ | ✅ (`mimic`, locked 720p) |
 | **Re-sync an existing video** | ❌ | ❌ (no dedicated `lip_sync` operation) | ✅ (`lip_sync`, audio or TTS) |
 | Marketing agent (ad/promo) | ❌ | ❌ | ✅ (`agent`: ad_master / promo_mix) |
-| Reference video | ❌ (use video-edit instead) | ✅ | ✅ (mimic / lip_sync source) |
-| Reference audio | ❌ | ✅ | ✅ (lip_sync) |
-| Resolution / quality | 720p, 1080p | 480p, 720p, 1080p | 360p, 540p, 720p, 1080p |
-| Duration range | 3–15s | 4–15s | 1–60s (agent: 20/30/60) |
-| Aspect ratios | 16:9, 9:16, 1:1, 4:3, 3:4, 4:5, 5:4 | 16:9, 9:16, 1:1, 4:3, 3:4, 21:9 | 9:16, 16:9, 1:1, 4:3, 3:4 |
-| Prompt length | ≤2500 中文 / ≤5000 非中文 | ≤3000 characters | ≤2048 |
+| Reference video | Up to 5 | ✅ | ✅ (mimic / lip_sync source) |
+| Reference audio | Up to 5 | ✅ | ✅ (lip_sync) |
+| Resolution / quality | 480p, 720p, 1080p | 480p, 720p, 1080p | 360p, 540p, 720p, 1080p |
+| Duration range | 2–30s | 4–15s | 1–60s (agent: 20/30/60) |
+| Aspect ratios | 16:9, 9:16, 1:1, 4:3, 3:4 | 16:9, 9:16, 1:1, 4:3, 3:4, 21:9 | 9:16, 16:9, 1:1, 4:3, 3:4 |
+| Prompt length | ≤2500 characters | ≤3000 characters | ≤2048 |
 | Rate limit | 5 RPM | 5 RPM | 5 RPM |
 | CLI namespace | `… video create` | `… video create` | `… video pixverse generate` (OpenAPI only) |
 
@@ -177,7 +177,6 @@ All subsequent commands use `$CMD_PREFIX` instead of hardcoded `listenhub video`
 
 **OpenAPI-specific notes:**
 - OpenAPI mode requires API Key (`lh_sk_...`), configured via `listenhub openapi config set-key` or env `LISTENHUB_API_KEY`
-- OpenAPI mode does not support `--audio-setting` flag (video-edit audio control not yet exposed)
 - Standard `listenhub openapi video create` accepts local image/video/audio paths or URLs. Local files are uploaded by the CLI before task creation; local images also get width/height/size metadata automatically.
 - Remote Seedance image URLs still need explicit `--*-meta` values because the CLI does not download remote assets to infer dimensions.
 - **PixVerse is OpenAPI-only** — it lives under `listenhub openapi video pixverse` and has no internal-auth equivalent. If the user wants PixVerse (口型/mimic/restyle/fusion/transition/agent) but only internal auth is configured, prompt them to configure an OpenAPI key first.
@@ -196,7 +195,7 @@ CONFIG=$(cat "$CONFIG_PATH")
 ```
 
 Session defaults (not persisted unless user reconfigures):
-- model: `happyhorse`
+- model: `wan3.0-video`
 - resolution: `1080p`
 - ratio: `16:9`
 - duration: `5`
@@ -263,10 +262,10 @@ Keep explicit Seedance 2.5 requests on Seedance 2.5, including edit, extend and 
    - Image: width & height ≥ 300px, ratio between 1:2.5 and 2.5:1
    - Local images: CLI auto-populates Seedance metadata. Remote Seedance image URLs require `--first-frame-meta WIDTHxHEIGHT[:SIZE]`.
 
-2. **last-frame** (optional, SeeDance only): If model is SeeDance, ask if there is a last-frame image.
+2. **last-frame** (optional): Wan 3.0 and Seedance accept a last frame alongside a first frame.
 
 ```
-Question: "有尾帧图片吗？（仅 SeeDance 支持）"
+Question: "有尾帧图片吗？"
 Options:
   - "没有，只用首帧" — Skip last-frame
   - "有" — Collect last-frame path/URL
@@ -274,19 +273,18 @@ Options:
 
 After collecting, proceed to Step 4.
 
-**Note:** HappyHorse i2v mode has no `ratio` parameter — ratio is determined by the input image. Seedance 2.0 accepts a fixed `--ratio`; Seedance 2.5 frame mode requires `--ratio adaptive`.
+Wan 3.0 and Seedance 2.0 accept a fixed `--ratio`. Seedance 2.5 frame mode requires `--ratio adaptive`.
 
 ### Step 3b: Reference-Image Mode
 
-Collect reference images (HappyHorse/Seedance 2.0: 1–9; Seedance 2.5: up to 30). For Seedance 2.5 references may also be video-only or audio-only; do not force an image.
+Collect reference images (Wan 3.0: 1–10, Seedance 2.0: 1–9; Seedance 2.5: up to 30). For Seedance 2.5 references may also be video-only or audio-only; do not force an image.
 
 Ask for image paths/URLs:
 - Supported formats: jpg, jpeg, png, webp
 - Local image files max 10MB
-- HappyHorse: short edge ≥ 400px recommended
 - Local images: CLI auto-populates Seedance metadata. Remote Seedance image URLs require matching `--reference-image-meta WIDTHxHEIGHT[:SIZE]` values.
 
-**HappyHorse prompt syntax:** When multiple reference images are provided, the user can use `[Image 1]`, `[Image 2]` etc. in the prompt to refer to specific images. Inform the user of this capability.
+**Wan 3.0:** Keep the prompt within 2500 characters. Use up to five reference videos and five audio clips, at most 15 seconds total per type. A prompt can accompany audio alone. For video input, set `--input-video-duration` to the total input length in whole seconds (1–15). Input and output together must fit within 30 seconds. Keep frame mode separate from reference images.
 
 **Seedance additional references:**
 - 2.0: at most 3 videos and 3 audios; each 2–15s, each type total ≤15s; audio must pair with image or video.
@@ -298,27 +296,7 @@ After collecting, proceed to Step 4.
 
 ### Step 3c: Video-Edit Mode
 
-If Seedance 2.5 is selected, follow its edit/extend section in `references/seedance-2-5.md`: retain that model and use adaptive (edit also -1). Do not send HappyHorse `--audio-setting`. For Seedance 2.0 explain its reference-mode limitations and ask before changing models. The following controls apply only to HappyHorse.
-
-1. **video** (required): Ask for the video path or URL.
-   - Supported formats: mp4, mov (H.264 recommended)
-   - Duration: 3–60s (output capped at 15s)
-   - Max 100MB, ≥ 360px short edge, ≤ 4096px long edge
-   - URL only (no base64)
-
-2. **reference-image** (optional, 0–5): Ask if there are reference images for the edit.
-
-3. **audio-setting**:
-```
-Question: "音频如何处理？"
-Options:
-  - "自动（模型决定）" — audio_setting: auto
-  - "保留原声" — audio_setting: origin
-```
-
-After collecting, proceed to Step 4.
-
-**Note:** Video-edit has no `ratio` or `duration` parameters — output matches input video.
+For editing or extending a clip, confirm Seedance 2.5 with the user before switching models. Follow `references/seedance-2-5.md` for edit and extend. Use `--ratio adaptive` for both and `--duration -1` for edits. Continue to Step 4.
 
 ### Step 3d: Lip-Sync Mode (PixVerse Only)
 
@@ -353,7 +331,7 @@ Read session defaults and present. Adjust display based on mode:
 
 **For text-to-video and reference-image modes:**
 ```
-Question: "要调整生成参数吗？当前默认配置：\n  模型: happyhorse\n  分辨率: 1080p\n  比例: 16:9\n  时长: 5 秒"
+Question: "要调整生成参数吗？当前默认配置：\n  模型: wan3.0-video\n  分辨率: 1080p\n  比例: 16:9\n  时长: 5 秒"
 Options:
   - "用默认，直接生成" — Proceed to Step 5
   - "我要调整参数" — Ask each parameter below
@@ -361,13 +339,11 @@ Options:
 
 **For image-to-video (first-frame) mode:**
 ```
-Question: "要调整生成参数吗？当前默认配置：\n  模型: happyhorse\n  分辨率: 1080p\n  时长: 5 秒"
+Question: "要调整生成参数吗？当前默认配置：\n  模型: wan3.0-video\n  分辨率: 1080p\n  时长: 5 秒"
 Options:
   - "用默认，直接生成" — Proceed to Step 5
   - "我要调整参数" — Ask each parameter below
 ```
-
-**For HappyHorse video-edit mode:** Skip Step 4 entirely — only resolution is adjustable. Seedance 2.5 keeps its own rules and Draft option.
 
 **If adjusting**, ask each parameter one at a time:
 
@@ -375,7 +351,7 @@ Options:
 ```
 Question: "模型？"
 Options:
-  - "happyhorse（推荐）" — Higher quality, video-edit support
+  - "wan3.0-video（默认）" — Wan 3.0, up to 30 seconds
   - "doubao-seedance-2-pro" — SeeDance pro, supports last-frame & audio ref
   - "doubao-seedance-2-fast" — SeeDance fast
   - "doubao-seedance-2-5" — Multi-video/audio, audio-only, edit/extend, Draft
@@ -388,22 +364,21 @@ If the user picks **pixverse**, switch to the PixVerse command templates below �
 ```
 Question: "分辨率？"
 Options:
-  - "1080p（推荐）" — High quality (default for HappyHorse)
+  - "1080p（推荐）" — High quality (default for Wan 3.0)
   - "720p" — Standard quality
-  - "480p" — Low quality (SeeDance only)
+  - "480p" — Low quality
 ```
 
-Constraint: if user selects 480p and model is `happyhorse`, inform "HappyHorse 不支持 480p，已切换为 720p。"
 Constraint: if user selects 1080p and model is `doubao-seedance-2-fast`, silently upgrade to `doubao-seedance-2-pro` and inform "1080p 需要使用 pro 模型，已自动切换。"
 
-**Aspect ratio** (not shown for i2v or video-edit):
+**Aspect ratio** (skip when Seedance 2.5 requires adaptive):
 ```
 Question: "画面比例？"
 Options:
   - "16:9" — Landscape, widescreen
   - "9:16" — Portrait, phone screen
   - "1:1" — Square
-  - "Other" — 4:3, 3:4, 4:5, 5:4 (4:5/5:4 HappyHorse only)
+  - "Other" — 4:3, 3:4, or 21:9 for Seedance
 ```
 
 **Duration:**
@@ -413,7 +388,7 @@ Options:
   - "5 秒（推荐）" — Standard
   - "8 秒" — Medium
   - "10 秒" — Long
-  - "Other" — Custom (HappyHorse: 3–15; Seedance 2.0: 4–15; 2.5: 4–30 or -1, edit must use -1)
+  - "Other" — Custom (Wan 3.0: 2–30; Seedance 2.0: 4–15; 2.5: 4–30 or -1, edit must use -1)
 ```
 
 **Seed** (optional): Only ask if the user mentions wanting to reproduce a result. Otherwise skip.
@@ -424,7 +399,7 @@ Options:
 
 ```bash
 ESTIMATE=$($CMD_PREFIX estimate \
-  --model "happyhorse" \
+  --model "wan3.0-video" \
   --resolution "1080p" \
   --duration 5 \
   --ratio "16:9" \
@@ -432,23 +407,7 @@ ESTIMATE=$($CMD_PREFIX estimate \
 EXIT_CODE=$?
 ```
 
-For **HappyHorse video-edit mode** — add `--has-video-input` and `--input-video-duration`:
-- If user provided a URL: ask duration
-- Local files: detect with ffprobe as best-effort:
-  ```bash
-  INPUT_DUR=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "/path/to/ref.mp4" 2>/dev/null | cut -d. -f1)
-  ```
-  If ffprobe is unavailable or fails, skip estimate — show "预估不可用" in the summary.
-
-```bash
-ESTIMATE=$($CMD_PREFIX estimate \
-  --model "happyhorse" \
-  --resolution "1080p" \
-  --has-video-input \
-  --input-video-duration "$INPUT_DUR" \
-  --json 2>/tmp/lh-err)
-EXIT_CODE=$?
-```
+For Wan 3.0 video references, include `--has-video-input` and `--input-video-duration` in the estimate. Confirm the total input duration before quoting a price.
 
 Parse estimate result:
 ```bash
@@ -491,7 +450,7 @@ Invoke `$CMD_PREFIX create` directly — never build a command string with `eval
 ```bash
 RESULT=$($CMD_PREFIX create \
   --prompt "用户的视频描述" \
-  --model "happyhorse" \
+  --model "wan3.0-video" \
   --resolution "1080p" \
   --ratio "16:9" \
   --duration 5 \
@@ -503,7 +462,7 @@ EXIT_CODE=$?
 ```bash
 RESULT=$($CMD_PREFIX create \
   --prompt "用户的视频描述" \
-  --model "happyhorse" \
+  --model "wan3.0-video" \
   --resolution "1080p" \
   --duration 5 \
   --first-frame "/path/to/first.png" \
@@ -514,25 +473,13 @@ EXIT_CODE=$?
 **Reference-image mode:**
 ```bash
 RESULT=$($CMD_PREFIX create \
-  --prompt "[Image 1]中的角色在城市中行走" \
-  --model "happyhorse" \
+  --prompt "第一张参考图中的角色在城市中行走" \
+  --model "wan3.0-video" \
   --resolution "1080p" \
   --ratio "16:9" \
   --duration 5 \
   --reference-image "/path/to/ref1.png" \
   --reference-image "/path/to/ref2.png" \
-  --no-wait --json 2>/tmp/lh-err)
-EXIT_CODE=$?
-```
-
-**Video-edit mode (HappyHorse):**
-```bash
-RESULT=$($CMD_PREFIX create \
-  --prompt "将背景替换为星空" \
-  --model "happyhorse" \
-  --resolution "1080p" \
-  --reference-video "/path/to/input.mp4" \
-  --audio-setting "origin" \
   --no-wait --json 2>/tmp/lh-err)
 EXIT_CODE=$?
 ```
@@ -689,7 +636,6 @@ For `agent` add `--agent-type ad_master` (or `promo_mix`).
 **Flags only when needed:**
 - `--no-generate-audio` — only if user disabled audio (SeeDance only)
 - `--seed 12345` — only if user specified a seed
-- `--audio-setting origin` — video-edit mode, keep original audio
 - `--input-video-duration N` — original reference video duration total. For 2.5 the CLI sums every `--reference-video-meta` duration; an explicit total must match. 2.0 total ≤15s; 2.5 total ≤30s. Audio duration is excluded.
 
 **Error check:**
@@ -813,7 +759,6 @@ Reuse `shared/cli-patterns.md` standard error codes:
 - Config pattern: `shared/config-pattern.md`
 - Output mode: `shared/output-mode.md`
 - Seedance 2.5 and Draft: `references/seedance-2-5.md`
-- HappyHorse API: `references/happyhorse-api.md`
 - PixVerse API: `references/pixverse-api.md`
 
 ## Composability
@@ -826,61 +771,47 @@ Reuse `shared/cli-patterns.md` standard error codes:
 
 ## Examples
 
-### Text-to-video (HappyHorse)
+### Text-to-video (Wan 3.0)
 
 > "帮我生成一个视频：赛博朋克城市夜景"
 
 ```bash
 listenhub video create \
   --prompt "赛博朋克城市夜景" \
-  --model "happyhorse" \
+  --model "wan3.0-video" \
   --resolution "1080p" \
   --ratio "16:9" \
   --duration 5 \
   --no-wait --json
 ```
 
-### Image-to-video (HappyHorse)
+### Image-to-video (Wan 3.0)
 
 > "把这张图片变成动画视频" + 提供图片路径
 
 ```bash
 listenhub video create \
   --prompt "将静态场景转化为流畅动画" \
-  --model "happyhorse" \
+  --model "wan3.0-video" \
   --resolution "1080p" \
   --duration 5 \
   --first-frame "/path/to/scene.png" \
   --no-wait --json
 ```
 
-### Reference-Image Mode (HappyHorse)
+### Reference-Image Mode (Wan 3.0)
 
 > "参考这两张图片的风格，生成一段视频"
 
 ```bash
 listenhub video create \
-  --prompt "[Image 1]中的角色在[Image 2]的场景中漫步" \
-  --model "happyhorse" \
+  --prompt "第一张参考图中的角色在第二张参考图的场景中漫步" \
+  --model "wan3.0-video" \
   --resolution "1080p" \
   --ratio "16:9" \
   --duration 5 \
   --reference-image "/path/to/character.png" \
   --reference-image "/path/to/scene.png" \
-  --no-wait --json
-```
-
-### Video Edit (HappyHorse)
-
-> "把这个视频的背景换成星空"
-
-```bash
-listenhub video create \
-  --prompt "将背景替换为深邃的星空，保持人物动作不变" \
-  --model "happyhorse" \
-  --resolution "1080p" \
-  --reference-video "/path/to/input.mp4" \
-  --audio-setting "origin" \
   --no-wait --json
 ```
 
